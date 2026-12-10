@@ -1,4 +1,5 @@
 import { agents, beats } from './agents.js';
+import { createOperationsRoom } from './operations-room.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -17,9 +18,9 @@ function renderStory(index) {
   $('#orchestrator-status').textContent = frame.status;
   $('#film-time').textContent = `00:${String(index * 4).padStart(2, '0')} / 00:20`;
   $('#allocation-overlay').hidden = index < 2;
-  $('#allocation-total').textContent = index === 2 ? '14 / 10 L/min' : '10 / 10 L/min';
-  $('#cooling-allocation').textContent = index === 2 ? '8' : '4';
-  $('#allocation-note').textContent = index === 2 ? 'Initial requests exceed the available supply.' : index === 3 ? 'Coordinated proposal. Manager review required.' : 'The allocation fits. Climate response is unvalidated.';
+  $('#story-evaluation').innerHTML = index === 2
+    ? '<span>CAPPED-COOLING CANDIDATE</span><strong>10 L/min fits. 31.6°C fails.</strong><p>The +30 minute temperature exceeds the configured 30°C ceiling.</p>'
+    : `<span>${index === 3 ? 'AUTHORED PLAN RESPONSE' : 'SEPARATE DEMO OBSERVATIONS'}</span><div class="story-target-grid"><div><b>${index === 3 ? '29.5' : '29.8'}°C</b><small>Target 26–30°C</small></div><div><b>${index === 3 ? '76' : '78'}% RH</b><small>Target 65–80%</small></div><div><b>${index === 3 ? '54' : '52'}%</b><small>Substrate 50–65%</small></div></div><p>${index === 3 ? 'Timed controls · 6 L/min peak · manager review' : 'Continue monitoring · fictional readings only'}</p>`;
   $('#agent-feed').innerHTML = agents.map((agent, i) => `<div class="feed-item ${frame.active.includes(i) ? 'active' : ''}"><span class="feed-initial">${['CL','IR','CS','EQ'][i]}</span><div><strong>${agent.name}</strong><p>${frame.feed[i]}</p></div></div>`).join('');
   $$('.story-step').forEach((button, i) => { button.classList.toggle('active', i === index); button.setAttribute('aria-pressed', String(i === index)); });
 }
@@ -107,7 +108,7 @@ function renderAgentTab(tab) {
   $('#detail-tab-content').setAttribute('aria-labelledby', `detail-tab-${tab}`);
   const content = {
     mandate:`<h3>What it observes</h3><p>${agent.inputs}</p><h3>What it contributes</h3><p>${agent.contribution}</p>`,
-    evidence:`<span class="evidence-id">${agent.record} / SYNTHETIC RECORD</span><h3>The finding behind the proposal</h3><p>${agent.finding}</p><h3>Provenance</h3><p>Prepared fictional farm snapshot. Demo time: 14:00, except the equipment register at 13:55 and crop profile at 13:00.</p>`,
+    evidence:`<span class="evidence-id">${agent.record} / SYNTHETIC RECORD</span><h3>The finding behind the proposal</h3><p>${agent.finding}</p><h3>Provenance</h3><p>Prepared fictional records for 10 Dec 2026, 13:00 SGT. The operations room exposes the timestamp and source of every input, including older configured profiles and checked records.</p>`,
     handoff:`<h3>Part of a connected team</h3><p>${agent.handoff}</p><div class="detail-handoff"><h3>${agent.name} → Farm Orchestrator</h3><p>Evidence and constraints → coordinated proposal → manager review. This demonstration never sends equipment commands.</p></div>`
   };
   $('#detail-tab-content').innerHTML = content[tab];
@@ -125,66 +126,16 @@ function showAgent(id) {
     const next=event.key==='Home'?0:event.key==='End'?2:(index+(event.key==='ArrowRight'?1:2))%3;
     renderAgentTab(tabs[next].dataset.detailTab);tabs[next].focus();
   };
-  $('#agent-to-room').onclick = () => { agentDialog.close(); openRoom('hot'); };
+  $('#agent-to-room').onclick = () => { agentDialog.close(); openRoom('heat'); };
   openDialog(agentDialog);
 }
 document.addEventListener('click', event => { const button = event.target.closest('[data-agent]'); if (button) showAgent(button.dataset.agent); });
 
-// Deterministic design demonstration. All findings and records are authored.
-let scenario = 'hot', roomStep = 0, selected = false, resolved = false;
-const roomTitles = {hot:'A shared resource. A coordinated response.',normal:'Good conditions. A watchful team.',conflict:'When evidence disagrees, the system pauses.'};
-let evidenceKey = 'climate';
-const records = {
-  climate:() => ['CL-014 · Climate snapshot',`${scenario==='normal'?'28.4':'31.8'}°C · 79% RH`,'14:00 · Synthetic greenhouse sensor'],
-  irrigation:() => ['HY-006 · Water capacity','10 L/min available · 6 L/min reserved','14:00 · Fictional capacity register'],
-  crop:() => ['CP-003 · Crop profile','Lettuce · day 24 · retain configured irrigation','13:00 · Fictional operating profile'],
-  equipment:() => ['EQ-002 · Equipment','Unit A: 4 L/min demand · unit B unavailable','13:55 · Synthetic maintenance register'],
-  conflict:() => ['SM-007 / SM-008 · Input conflict','42% and 71% · Same substrate zone','14:00 · Two conflicting fictional records'],
-  checked:() => ['SM-009 · Checked demo snapshot','56% substrate reading · Prior readings superseded','14:05 · Authored replacement, not a real sensor verification']
-};
-function showEvidence(key) {
-  evidenceKey = key;
-  const record = records[key]();
-  $('#room-evidence').innerHTML = `<h4>${record[0]}</h4><p>${record[1]}</p><span>${record[2]}</span>`;
-}
-function resetRoom(value = scenario) { scenario = value; roomStep = 0; selected = false; resolved = false; evidenceKey = value === 'conflict' ? 'conflict' : 'climate'; renderRoom(); }
-function openRoom(value) { resetRoom(value); openDialog(roomDialog); }
-$$('[data-open-room]').forEach(button => button.onclick = () => openRoom('hot'));
+// Scenario data, decision rules and rendering remain separate modules.
+const operations = createOperationsRoom({dialog:roomDialog,openDialog,announce});
+function openRoom(id='heat') { operations.open(id); }
+$$('[data-open-room]').forEach(button => button.onclick = () => openRoom('heat'));
 $$('[data-scenario]').forEach(button => button.onclick = () => openRoom(button.dataset.scenario));
-function renderRoom() {
-  const previousFocus = roomDialog.contains(document.activeElement) ? document.activeElement.id : '';
-  const blocked = scenario === 'conflict' && !resolved;
-  $('#room-content').innerHTML = `<header class="room-header"><div><h2 id="room-title">${roomTitles[scenario]}</h2><p>Fictional Singapore greenhouse · Lettuce in substrate beds · GH–01</p></div><label class="sr-only" for="room-scenario">Demo scenario</label><select id="room-scenario"><option value="hot" ${scenario==='hot'?'selected':''}>Hot afternoon</option><option value="normal" ${scenario==='normal'?'selected':''}>Normal baseline</option><option value="conflict" ${scenario==='conflict'?'selected':''}>Conflicting readings</option></select></header><div class="room-body"><aside class="room-sidebar"><div class="room-thumbnail"><img src="assets/greenhouse.png" alt="Fictional greenhouse concept"></div><h3>The farm snapshot</h3><div class="room-metrics"><div class="room-metric"><span>Air temperature</span><b>${scenario==='normal'?'28.4':'31.8'}°C</b></div><div class="room-metric"><span>Relative humidity</span><b>79%</b></div><div class="room-metric"><span>Shared water supply</span><b>10 L/min</b></div><div class="room-metric"><span>Cooling units</span><b>1 / 2 available</b></div></div><div class="evidence-panel" id="room-evidence" aria-live="polite"></div><button class="text-control" id="reset-room">Reset this scenario</button></aside><section class="room-main"><div class="room-progress">${['Observe','Investigate','Review','Compare'].map((label,index)=>`<span class="${index===roomStep?'current':''}">${index+1}. ${label}</span>`).join('')}</div><div id="room-step-content" aria-live="polite"></div></section></div>`;
-  showEvidence(evidenceKey);
-  $('#room-scenario').onchange = event => { resetRoom(event.target.value); announce('Scenario changed. Previous analysis and approval cleared.'); };
-  $('#reset-room').onclick = () => { resetRoom(); announce('Scenario reset.'); };
-  const main = $('#room-step-content');
-  if (roomStep === 0) {
-    main.innerHTML = `<p class="room-stage-label">SHARED EVIDENCE</p><h3>${blocked?'One zone. Two conflicting readings.':scenario==='normal'?'A stable baseline is worth understanding.':'The right plan needs every perspective.'}</h3><p class="room-intro">${blocked?'The substrate records disagree. The agents must surface that uncertainty before proposing a response.':scenario==='normal'?'Review the supplied farm records. The system can finish its analysis without proposing an intervention.':'The initial cooling proposal and the irrigation allocation need more water than the shared supply can provide. The team also needs to account for unavailable equipment.'}</p>${blocked?'<div class="blocked-record"><div class="conflict-readings"><span>42<small>%</small></span><b>≠</b><span>71<small>%</small></span></div><p>SM-007 and SM-008 report different values for the same substrate zone.</p></div>':`<div class="room-graphic"><div><strong>${scenario==='normal'?'28.4°C':'8'}</strong><span>${scenario==='normal'?'Baseline temperature':'Cooling request · L/min'}</span></div><b>${scenario==='normal'?'·':'+'}</b><div><strong>6</strong><span>Irrigation · L/min</span></div><b>${scenario==='normal'?'·':'>'}</b><div><strong>10</strong><span>Supply · L/min</span></div></div>`}<div class="room-actions"><button class="button" id="run-analysis">Run sample analysis</button><p>Prepared specialist findings, based on fictional evidence.</p></div>`;
-    $('#run-analysis').onclick = () => { roomStep=1; renderRoom(); };
-  } else if (roomStep === 1 && blocked) {
-    main.innerHTML = '<p class="room-stage-label">EVIDENCE CHECK REQUIRED</p><h3>The response stops here. Until the input is checked.</h3><p class="room-intro">The coordinator cannot infer which substrate reading is correct. No response is eligible for approval.</p><div class="blocked-record"><div class="conflict-readings"><span>42<small>%</small></span><b>≠</b><span>71<small>%</small></span></div><p>Load the prepared checked snapshot to demonstrate the next step. This replaces the fictional input and requires the analysis to run again.</p></div><div class="room-actions"><button class="button" id="resolve-record">Load checked demo snapshot</button></div>';
-    $('#resolve-record').onclick = () => { resolved=true; selected=false; roomStep=0; evidenceKey='checked'; renderRoom(); announce('Checked fictional snapshot loaded. Run analysis again.'); };
-  } else if (roomStep === 1 && scenario === 'normal') {
-    main.innerHTML = '<p class="room-stage-label">BASELINE REVIEWED</p><h3>The team stays watchful.<br>No intervention proposed.</h3><p class="room-intro">The supplied records describe normal operation. The demo retains the configured irrigation allocation and presents no incident response for approval.</p><div class="room-graphic"><div><strong>Observe</strong><span>The valid outcome for this baseline</span></div></div><div class="room-actions"><button class="button secondary" id="try-hot">Explore the hot afternoon</button></div>';
-    $('#try-hot').onclick = () => resetRoom('hot');
-  } else if (roomStep === 1) {
-    main.innerHTML = `<p class="room-stage-label">SPECIALIST FINDINGS</p><h3>Four views of the same challenge.</h3>${agents.map((agent,index)=>`<article class="finding-card"><span>${['CL','IR','CS','EQ'][index]}</span><div><h4>${agent.name}</h4><p>${agent.finding}</p><button data-record="${agent.id}">Inspect ${agent.record}</button></div></article>`).join('')}<div class="room-actions"><button class="button" id="compare-plans">Review the coordinated response</button></div>`;
-    $('#compare-plans').onclick = () => { roomStep=2; renderRoom(); };
-  } else if (roomStep === 2) {
-    main.innerHTML = `<p class="room-stage-label">MANAGER REVIEW</p><h3>A plan that respects the shared limits.</h3><p class="room-intro">The orchestrator preserves the irrigation allocation and uses available equipment. The actual cooling effect remains unvalidated.</p><div class="plan-grid"><article class="plan-option ${selected?'selected':''}"><span>ELIGIBLE RESPONSE</span><h4>Preserve irrigation.<br>Use available cooling.</h4><p>Use unit A within the remaining shared water capacity.</p><dl><dt>Irrigation</dt><dd>6 L/min</dd><dt>Cooling</dt><dd>4 L/min</dd><dt>Total</dt><dd>10 L/min</dd><dt>Equipment</dt><dd>Unit A</dd></dl><button class="button ${selected?'':'secondary'}" id="select-plan" aria-pressed="${selected}">${selected?'Response selected':'Select this response'}</button></article><article class="plan-option ineligible"><span>INELIGIBLE RESPONSE</span><h4>Keep the initial<br>cooling request.</h4><p>Exceeds supply and requires unavailable unit B.</p><dl><dt>Irrigation</dt><dd>6 L/min</dd><dt>Cooling</dt><dd>8 L/min</dd><dt>Total</dt><dd>14 L/min</dd><dt>Equipment</dt><dd>Units A + B</dd></dl><button class="button secondary" disabled>Cannot select</button></article></div><div class="room-actions"><button class="button" id="approve-plan" ${selected?'':'disabled'}>Approve simulation</button><p>Runs a scripted illustration. No equipment commands.</p></div>`;
-    $('#select-plan').onclick = () => { selected=!selected; renderRoom(); $('#select-plan').focus(); };
-    $('#approve-plan').onclick = () => { if(selected && !blocked){roomStep=3;renderRoom();announce('Simulation approved. Illustrative allocation comparison displayed.');} };
-  } else if (roomStep === 3) {
-    main.innerHTML = '<p class="room-stage-label">ILLUSTRATIVE OUTCOME</p><h3>Different proposals.<br>One feasible allocation.</h3><p class="room-intro">The arithmetic now fits the scenario. This is an allocation comparison, not a prediction of crop or climate performance.</p><div class="outcome-grid"><div><span>Initial combined request</span><strong>14 <small>L/min</small></strong><p>6 irrigation + 8 cooling</p><p>Exceeds the shared supply</p></div><div><span>Approved sample response</span><strong>10 <small>L/min</small></strong><p>6 irrigation + 4 cooling</p><p>Fits the fictional capacity</p></div></div><p class="room-success">✓ Configured irrigation allocation preserved<br>✓ Unavailable cooling unit excluded<br>✓ Manager approval recorded in demo state</p><p class="room-notice">Actual temperature response, crop health and resource savings have not been established. A real farm pilot would need to validate them.</p><div class="room-actions"><button class="button secondary" id="review-again">Review selected response</button></div>';
-    $('#review-again').onclick = () => { roomStep=2;renderRoom(); };
-  }
-  $$('[data-record]', roomDialog).forEach(button => button.onclick = () => showEvidence(button.dataset.record));
-  if(roomDialog.open && previousFocus){
-    if(['room-scenario','reset-room'].includes(previousFocus))$('#'+previousFocus).focus();
-    else {const heading=$('#room-step-content h3');heading.tabIndex=-1;heading.focus({preventScroll:true});}
-  }
-}
 
 // Motion is finite, user controlled and paused when the page is not visible.
 reduced.addEventListener('change', () => { pauseStory(); pauseCarousel(); });
